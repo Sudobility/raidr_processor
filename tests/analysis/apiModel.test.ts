@@ -23,6 +23,27 @@ test('clusters calls into templated endpoints', () => {
   expect(model.endpoints[0]!.calls).toBe(2);
 });
 
+test('specializes a constant version segment but keeps the key templatized', () => {
+  const model = buildApiModel([
+    sample({ method: 'POST', url: 'https://api.resy.com/3/venuesearch/search' }),
+    sample({ method: 'POST', url: 'https://api.resy.com/3/venuesearch/search' }),
+  ]);
+  expect(model.endpoints).toHaveLength(1);
+  // The constant /3/ is restored so a caller need not guess it...
+  expect(model.endpoints[0]!.template).toBe('/3/venuesearch/search');
+  // ...but the grouping key stays fully templatized.
+  expect(model.endpoints[0]!.key).toBe('POST /{id}/venuesearch/search');
+});
+
+test('keeps a genuinely varying id segment as a placeholder', () => {
+  const model = buildApiModel([
+    sample({ url: 'https://api.example.com/3/users/1' }),
+    sample({ url: 'https://api.example.com/3/users/2' }),
+  ]);
+  // /3/ is constant → literal; the trailing id varied → placeholder.
+  expect(model.endpoints[0]!.template).toBe('/3/users/{id}');
+});
+
 test('infers the response schema from all samples of a status', () => {
   const model = buildApiModel([
     sample({ responseBody: { id: 1, name: 'Ada', nickname: 'ada' } }),

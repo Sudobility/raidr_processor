@@ -2,7 +2,11 @@
  * Groups observed API traffic into endpoints with inferred request and
  * response schemas. The result feeds type, client and replay-server codegen.
  */
-import { endpointKey, toPathTemplate } from '../coverage/pathTemplate';
+import {
+  endpointKey,
+  specializeTemplate,
+  toPathTemplate,
+} from '../coverage/pathTemplate';
 import { inferSchema, type JsonSchema } from './schema';
 
 /**
@@ -56,6 +60,8 @@ export function buildApiModel(samples: EndpointSample[]): ApiModel {
     {
       method: string;
       template: string;
+      /** Concrete `url.pathname`s seen, to collapse constant placeholder segments. */
+      pathnames: string[];
       calls: number;
       auth: 'bearer' | 'cookie' | 'none';
       requestBodies: unknown[];
@@ -81,6 +87,7 @@ export function buildApiModel(samples: EndpointSample[]): ApiModel {
       group = {
         method: sample.method,
         template: toPathTemplate(pathname),
+        pathnames: [],
         calls: 0,
         auth: 'none',
         requestBodies: [],
@@ -89,6 +96,7 @@ export function buildApiModel(samples: EndpointSample[]): ApiModel {
       groups.set(key, group);
     }
 
+    group.pathnames.push(pathname);
     group.calls += 1;
     if (sample.requestHeaders.authorization) group.auth = 'bearer';
     else if (sample.requestHeaders.cookie && group.auth === 'none') {
@@ -108,7 +116,9 @@ export function buildApiModel(samples: EndpointSample[]): ApiModel {
     .map(([key, group]) => ({
       key,
       method: group.method,
-      template: group.template,
+      // Collapse placeholder segments that never varied (e.g. resy's constant
+      // `/3/` version) back to their literal; the `key` stays templatized.
+      template: specializeTemplate(group.template, group.pathnames),
       calls: group.calls,
       auth: group.auth,
       requestSchema:

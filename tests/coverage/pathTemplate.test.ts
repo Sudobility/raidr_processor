@@ -1,5 +1,57 @@
 import { expect, test } from 'bun:test';
-import { toPathTemplate, endpointKey } from '../../src/coverage/pathTemplate';
+import {
+  toPathTemplate,
+  endpointKey,
+  specializeTemplate,
+} from '../../src/coverage/pathTemplate';
+
+test('specializeTemplate restores a leading numeric API version', () => {
+  // resy's constant API version: every call used /3/, so {id} is not a variable.
+  expect(
+    specializeTemplate('/{id}/venuesearch/search', [
+      '/3/venuesearch/search',
+      '/3/venuesearch/search',
+    ])
+  ).toBe('/3/venuesearch/search');
+  // A dotted version (Twitter-style /1.1/) is restored too.
+  expect(specializeTemplate('/{id}/x', ['/1.1/x'])).toBe('/1.1/x');
+});
+
+test('specializeTemplate restores a version even from a single observed call', () => {
+  // The crawl may hit a version prefix once; a leading bare integer is a
+  // version, so one sample is enough.
+  expect(specializeTemplate('/{id}/announcements', ['/2/announcements'])).toBe(
+    '/2/announcements'
+  );
+});
+
+test('specializeTemplate keeps a DEEP numeric id a parameter, even seen once', () => {
+  // The key generality guard: a resource id deeper in the path must not freeze
+  // into whatever single value the crawl happened to see.
+  expect(specializeTemplate('/users/{id}', ['/users/42'])).toBe('/users/{id}');
+  expect(specializeTemplate('/api/orders/{id}', ['/api/orders/42'])).toBe(
+    '/api/orders/{id}'
+  );
+});
+
+test('specializeTemplate restores the version but keeps the deeper id', () => {
+  expect(
+    specializeTemplate('/{id}/users/{id}', ['/3/users/42', '/3/users/43'])
+  ).toBe('/3/users/{id}');
+});
+
+test('specializeTemplate keeps a leading segment that varied', () => {
+  // Two versions observed under one key → ambiguous, stay a parameter.
+  expect(specializeTemplate('/{id}/x', ['/3/x', '/4/x'])).toBe('/{id}/x');
+});
+
+test('specializeTemplate ignores a non-numeric leading placeholder', () => {
+  expect(specializeTemplate('/{uuid}/x', ['/abc123-de/x'])).toBe('/{uuid}/x');
+});
+
+test('specializeTemplate leaves a template with no samples untouched', () => {
+  expect(specializeTemplate('/{id}/x', [])).toBe('/{id}/x');
+});
 
 test('replaces numeric ids', () => {
   expect(toPathTemplate('/api/users/1138')).toBe('/api/users/{id}');
